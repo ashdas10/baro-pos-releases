@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DEVELOPMENT_SOURCE_SHA: ff29465954f71867acb925edda6a4645e36cb50e
+  DEVELOPMENT_SOURCE_SHA: 4ef7e5e6cfb33f3b02188e3b3401e992660c4165
 
 jobs:
   validate:
