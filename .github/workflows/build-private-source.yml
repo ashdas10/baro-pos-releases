@@ -11,6 +11,10 @@ on:
         description: "Run regression tests and compile Android without signing or releasing"
         type: boolean
         default: false
+      signed_artifact_only:
+        description: "Build and verify a signed test APK without changing the draft release"
+        type: boolean
+        default: false
       source_sha:
         description: "Exact 40-character commit SHA from the private BARO POS repository"
         required: true
@@ -1132,6 +1136,7 @@ jobs:
         timeout-minutes: 12
         run: bash scripts/with-android-emulator.sh bash scripts/check-signed-upgrade.sh "Baro-POS-$BARO_VERSION.apk"
       - name: Create draft GitHub release for final review
+        if: ${{ !inputs.signed_artifact_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ashdas10/baro-pos-releases
