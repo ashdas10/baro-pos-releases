@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: baro-pos-${{ github.event.pull_request.number || github.ref }}
+  group: baro-pos-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.signed_artifact_only && '-signed-artifact' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
