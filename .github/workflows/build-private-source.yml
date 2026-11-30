@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DEVELOPMENT_SOURCE_SHA: 3d7dbb5ed9b664acc317db02640212dfa8fc8899
+  DEVELOPMENT_SOURCE_SHA: 813c199e798276f41e6a90c9e452e2eafaa62a49
 
 jobs:
   validate:
@@ -74,7 +74,6 @@ jobs:
         run: npm run build
 
       - name: Verify development checkout layout and contrast in Chrome
-        if: ${{ github.event_name == 'push' }}
         run: |
           npm install --prefix "$RUNNER_TEMP/baro-browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.56.1 axe-core@4.10.3
           NODE_PATH="$RUNNER_TEMP/baro-browser/node_modules" node scripts/check-pos-layout.cjs
@@ -433,7 +432,6 @@ jobs:
       - name: Verify debug APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
       - name: Exercise installed app on a disposable Android 35 emulator
-        if: ${{ github.event_name == 'push' }}
         timeout-minutes: 14
         shell: bash
         run: |
@@ -1132,9 +1130,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Verify signed upgrade from the published v1.4.6 APK
-        if: ${{ env.BARO_VERSION == '1.4.7' }}
         timeout-minutes: 12
-        run: bash scripts/with-android-emulator.sh bash scripts/check-signed-upgrade.sh "Baro-POS-$BARO_VERSION.apk"
+        run: bash scripts/with-android-emulator.sh bash scripts/check-signed-upgrade.sh "Baro-POS-$BARO_VERSION.apk" "$BARO_VERSION"
       - name: Create draft GitHub release for final review
         if: ${{ !inputs.signed_artifact_only }}
         env:
