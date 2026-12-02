@@ -8,6 +8,11 @@ on:
         description: "Exact 40-character commit SHA from the private BARO POS repository"
         required: true
         type: string
+      create_release_draft:
+        description: "Also create or update a draft GitHub Release (requires explicit owner approval)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -1097,6 +1102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Create draft GitHub release for final review
+        if: ${{ inputs.create_release_draft == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ashdas10/baro-pos-releases
