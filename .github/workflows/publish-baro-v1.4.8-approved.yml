@@ -1,0 +1,136 @@
+name: Publish approved BARO POS v1.4.8
+
+# One-time publication of an already signed, audited candidate from public run #46814590398.
+# Only a specific commit changing this file can initiate publication. Retries fail closed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-baro-v1.4.8-approved.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  publish-reviewed-apk:
+    if: ${{ github.event.head_commit.message == 'release(v1.4.8): publish verified APK artifact' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify reviewed run and release uniqueness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ashdas10/baro-pos-releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_JSON="$(gh api "repos/$GH_REPO/actions/runs/46814590398")"
+          jq -e '
+            .id == 46814590398 and
+            .status == "completed" and .conclusion == "success" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .head_sha == "55b128e723070a9e911ef88b7c175155f72ba5a7"
+          ' <<< "$RUN_JSON" >/dev/null
+          if gh api "repos/$GH_REPO/git/ref/tags/v1.4.8" >/dev/null 2>&1; then
+            echo "v1.4.8 tag already exists. Refusing duplicate publication."
+            exit 1
+          fi
+          RELEASES="$(gh api "repos/$GH_REPO/releases?per_page=100")"
+          if jq -e 'any(.[]; .tag_name == "v1.4.8")' <<< "$RELEASES" >/dev/null; then
+            echo "A v1.4.8 release (including a draft) already exists. Refusing overwrite."
+            exit 1
+          fi
+
+      - name: Download the exact signed and validated candidate artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ashdas10/baro-pos-releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate
+          gh run download 46814590398 --repo "$GH_REPO" \
+            --name baro-pos-android-signed-55b128e723070a9e911ef88b7c175155f72ba5a7 --dir candidate
+          gh run download 46814590398 --repo "$GH_REPO" \
+            --name baro-pos-update-manifest-55b128e723070a9e911ef88b7c175155f72ba5a7 --dir candidate
+
+      - name: Verify binary hash, package version, signing certificate and updater
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s candidate/Baro-POS-1.4.8.apk
+          test -s candidate/Baro-POS.apk
+          test -s candidate/Baro-POS-1.4.8.apk.sha256
+          test -s candidate/Baro-POS-1.4.8.signer.txt
+          test -s candidate/Baro-POS-1.4.8.badging.txt
+          test -s candidate/latest.json
+          cmp candidate/Baro-POS-1.4.8.apk candidate/Baro-POS.apk
+          EXPECTED_HASH=a06e33228868bbed44f97109626798bc0ae0bf16375bb6cea3a70d5d8fc06ebd
+          ACTUAL_HASH="$(sha256sum candidate/Baro-POS-1.4.8.apk | cut -d ' ' -f 1)"
+          test "$ACTUAL_HASH" = "$EXPECTED_HASH"
+          (cd candidate && sha256sum --check Baro-POS-1.4.8.apk.sha256)
+          grep -Fq "package: name='com.baro.pos' versionCode='1040800' versionName='1.4.8'" candidate/Baro-POS-1.4.8.badging.txt
+          grep -Fq "Verifies" candidate/Baro-POS-1.4.8.signer.txt
+          grep -Fq "certificate SHA-256 digest: 446b46d95cd145aa39f43328170145ab5d9650ef9cb705ed59737c2748081b4f" candidate/Baro-POS-1.4.8.signer.txt
+          jq -e --arg hash "$EXPECTED_HASH" '
+            .version == "1.4.8" and
+            .versionCode == 1040800 and
+            .packageName == "com.baro.pos" and
+            .sha256 == $hash and
+            .apkUrl == "https://github.com/ashdas10/baro-pos-releases/releases/download/v1.4.8/Baro-POS.apk" and
+            (.releaseNotes | type == "string" and length > 20)
+          ' candidate/latest.json >/dev/null
+          echo "Signed APK, signing certificate, package metadata and updater manifest verified."
+
+      - name: Publish v1.4.8 as the latest public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ashdas10/baro-pos-releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'NOTES'
+          BARO POS v1.4.8 — Security & stability update
+
+          - Improved local data safety for encrypted POS Shield, checkout records and Finance integration.
+          - Stronger backup and recovery checks, including safeguards for existing local records.
+          - Safer import files, transaction validation, print exports and app update links.
+          - Additional Android data-protection safeguards and general reliability improvements.
+
+          Important: Back up your existing restaurant records before upgrading. Install over your
+          current BARO POS app without uninstalling it or clearing app data. Testing of the
+          in-place upgrade, backup recovery and phone/tablet layouts on real devices is still
+          outstanding, even though automated security, signature and APK checks passed.
+
+          Google sign-in, cloud synchronization and server-based access roles are not part of
+          this release.
+
+          Signed source commit: 100117955b6816f29b2ef7a866f1b94a3a245526
+          Candidate build: https://github.com/ashdas10/baro-pos-releases/actions/runs/46814590398
+          NOTES
+          gh release create v1.4.8 \
+            candidate/Baro-POS-1.4.8.apk \
+            candidate/Baro-POS.apk \
+            candidate/Baro-POS-1.4.8.apk.sha256 \
+            candidate/latest.json \
+            --target main --latest --title "BARO POS v1.4.8" --notes-file release-notes.md
+
+      - name: Confirm public release and four required assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ashdas10/baro-pos-releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE="$(gh api "repos/$GH_REPO/releases/tags/v1.4.8")"
+          jq -e '
+            .tag_name == "v1.4.8" and
+            .draft == false and .prerelease == false and
+            ([.assets[].name] | sort) ==
+              (["Baro-POS-1.4.8.apk","Baro-POS-1.4.8.apk.sha256","Baro-POS.apk","latest.json"] | sort)
+          ' <<< "$RELEASE" >/dev/null
+          echo "Verified public BARO POS v1.4.8 release and required assets."
+          jq -r '.html_url' <<< "$RELEASE"
