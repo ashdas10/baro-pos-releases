@@ -51,6 +51,8 @@ jobs:
         run: python3 -m py_compile scripts/apply-brand-pack.py
       - name: Validate Android section-security and notification injection script
         run: python3 -m py_compile scripts/inject-android-section-security-and-notifications.py
+      - name: Validate Android backup and compiled-manifest security auditors
+        run: python3 -m py_compile scripts/android_backup_policy.py scripts/audit-android-manifest.py scripts/audit-compiled-android-manifest.py
       - name: Audit npm dependencies
         run: node scripts/audit-dependencies.mjs
       - name: Run transaction regression tests
@@ -768,6 +770,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications into production APK
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Audit generated Android manifest and backup/transfer policy
+        run: python3 scripts/audit-android-manifest.py
       - name: Apply Baro POS app branding
         run: |
           sed -i 's/<string name="app_name">[^<]*<\/string>/<string name="app_name">Baro POS<\/string>/' android/app/src/main/res/values/strings.xml || true
@@ -906,6 +910,13 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk "Baro-POS-$BARO_VERSION.apk"
           cp "Baro-POS-$BARO_VERSION.apk" Baro-POS.apk
+      - name: Audit compiled signed-release APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree "Baro-POS-$BARO_VERSION.apk" AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --release
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
