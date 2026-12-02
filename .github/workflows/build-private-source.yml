@@ -8,6 +8,11 @@ on:
         description: "Exact 40-character commit SHA from the private BARO POS repository"
         required: true
         type: string
+      create_release_draft:
+        description: "Also create or update a draft GitHub Release (requires explicit owner approval)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -51,6 +56,8 @@ jobs:
         run: python3 -m py_compile scripts/apply-brand-pack.py
       - name: Validate Android section-security and notification injection script
         run: python3 -m py_compile scripts/inject-android-section-security-and-notifications.py
+      - name: Validate Android backup and compiled-manifest security auditors
+        run: python3 -m py_compile scripts/android_backup_policy.py scripts/audit-android-manifest.py scripts/audit-compiled-android-manifest.py
       - name: Audit npm dependencies
         run: node scripts/audit-dependencies.mjs
       - name: Run transaction regression tests
@@ -398,6 +405,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Audit generated Android debug manifest and backup/transfer policy
+        run: python3 scripts/audit-android-manifest.py
       - name: Increase Gradle distribution download timeout
         run: |
           WRAPPER=android/gradle/wrapper/gradle-wrapper.properties
@@ -414,6 +423,13 @@ jobs:
           ./gradlew assembleDebug
       - name: Verify debug APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Audit compiled debug APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree android/app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --debug
       - name: Create debug APK checksum
         run: sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/app-debug.apk.sha256
       - name: Upload unsigned Android debug APK
@@ -768,6 +784,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications into production APK
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Audit generated Android manifest and backup/transfer policy
+        run: python3 scripts/audit-android-manifest.py
       - name: Apply Baro POS app branding
         run: |
           sed -i 's/<string name="app_name">[^<]*<\/string>/<string name="app_name">Baro POS<\/string>/' android/app/src/main/res/values/strings.xml || true
@@ -906,6 +924,13 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk "Baro-POS-$BARO_VERSION.apk"
           cp "Baro-POS-$BARO_VERSION.apk" Baro-POS.apk
+      - name: Audit compiled signed-release APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree "Baro-POS-$BARO_VERSION.apk" AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --release
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
@@ -1005,6 +1030,7 @@ jobs:
         run: |
           SHA256="$(sha256sum "Baro-POS-$BARO_VERSION.apk" | cut -d ' ' -f 1)"
           case "$BARO_VERSION" in
+            1.4.8) RELEASE_NOTES="Security and stability improvements, including safer checkout values and file handling, stronger Android data protection, improved receipt printing safety, and stricter app update checks." ;;
             1.4.5) RELEASE_NOTES="Refined official BARO branding and footer lockup; theme-aware Appearance controls and Android adaptive/monochrome launcher icon; improved landscape checkout on phones and tablets with a larger independently scrolling item list; corrected Android system-bar insets; masked section PIN confirmation dialogs; disabled Android system backup for device-bound security credentials while retaining encrypted in-app backup." ;;
             1.4.4) RELEASE_NOTES="Official BARO brand identity across the app; updated launcher icon and splash branding; dedicated Appearance settings with theme and accent presets; consistent BARO navigation styling; official 58mm and 80mm thermal receipt footer artwork. Merchant identity, POS checkout layout, billing, inventory, finance and backup workflows preserved." ;;
             1.4.3.1) RELEASE_NOTES="Android phone portrait system-bar spacing and short-landscape POS checkout layout corrections; distinct patch build identity for device verification." ;;
@@ -1077,6 +1103,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Create draft GitHub release for final review
+        if: ${{ inputs.create_release_draft == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ashdas10/baro-pos-releases
