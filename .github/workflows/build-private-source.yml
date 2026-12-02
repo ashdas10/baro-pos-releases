@@ -400,6 +400,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Audit generated Android debug manifest and backup/transfer policy
+        run: python3 scripts/audit-android-manifest.py
       - name: Increase Gradle distribution download timeout
         run: |
           WRAPPER=android/gradle/wrapper/gradle-wrapper.properties
@@ -416,6 +418,13 @@ jobs:
           ./gradlew assembleDebug
       - name: Verify debug APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Audit compiled debug APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree android/app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --debug
       - name: Create debug APK checksum
         run: sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/app-debug.apk.sha256
       - name: Upload unsigned Android debug APK
