@@ -63,6 +63,9 @@ jobs:
         run: |
           set -euo pipefail
           test -s candidate/Baro-POS-1.4.8.apk
+          # The signed Actions artifact contains only the versioned APK.
+          # The public stable filename is an identical copy of that verified binary.
+          cp candidate/Baro-POS-1.4.8.apk candidate/Baro-POS.apk
           test -s candidate/Baro-POS.apk
           test -s candidate/Baro-POS-1.4.8.apk.sha256
           test -s candidate/Baro-POS-1.4.8.signer.txt
