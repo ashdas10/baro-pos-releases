@@ -398,6 +398,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Inspect generated Android manifest for sensitive defaults
+        run: python3 scripts/audit-android-manifest.py
       - name: Increase Gradle distribution download timeout
         run: |
           WRAPPER=android/gradle/wrapper/gradle-wrapper.properties
@@ -414,6 +416,13 @@ jobs:
           ./gradlew assembleDebug
       - name: Verify debug APK exists
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Audit compiled debug APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree android/app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --debug
       - name: Create debug APK checksum
         run: sha256sum android/app/build/outputs/apk/debug/app-debug.apk > android/app/build/outputs/apk/debug/app-debug.apk.sha256
       - name: Upload unsigned Android debug APK
@@ -768,6 +777,8 @@ jobs:
           PY
       - name: Inject Android section security and native local notifications into production APK
         run: python3 scripts/inject-android-section-security-and-notifications.py
+      - name: Inspect generated Android manifest for sensitive defaults
+        run: python3 scripts/audit-android-manifest.py
       - name: Apply Baro POS app branding
         run: |
           sed -i 's/<string name="app_name">[^<]*<\/string>/<string name="app_name">Baro POS<\/string>/' android/app/src/main/res/values/strings.xml || true
@@ -906,6 +917,13 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk "Baro-POS-$BARO_VERSION.apk"
           cp "Baro-POS-$BARO_VERSION.apk" Baro-POS.apk
+      - name: Audit compiled signed-release APK security configuration
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump xmltree "Baro-POS-$BARO_VERSION.apk" AndroidManifest.xml |
+            python3 scripts/audit-compiled-android-manifest.py --release
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
