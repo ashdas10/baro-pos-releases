@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   publish-reviewed-apk:
-    if: ${{ github.event.head_commit.message == 'release(v1.4.8): publish verified APK artifact' }}
+    if: >-
+      ${{ github.event.head_commit.message == 'release(v1.4.8): publish verified APK artifact' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
