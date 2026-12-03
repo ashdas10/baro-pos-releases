@@ -1,0 +1,42 @@
+# Owner-approved manual database validation; private source checkout only.
+# No app source, live database credentials, signing keys or artifacts published.
+name: Validate BARO POS Database
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact private source commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  database-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate source SHA
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "source_sha must be an exact lowercase commit SHA."
+            exit 1
+          fi
+      - name: Check out approved private source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ashdas10/baro-pos
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.BARO_SOURCE_READ_TOKEN }}
+          persist-credentials: false
+      - name: Verify private checkout
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.5.0
+      - name: Run disposable database validation
+        run: bash scripts/validate-local-database.sh
