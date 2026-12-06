@@ -1,5 +1,4 @@
-# Owner-approved manual workflow: public dependency resolution only.
-# No checkout, private source, signing material, or account credentials.
+# Owner-approved public dependency resolution; no private checkout or credentials.
 name: Resolve staging server dependencies
 on:
   workflow_dispatch:
@@ -8,12 +7,12 @@ permissions:
 jobs:
   resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Resolve pinned public dependency
+      - name: Resolve and audit all pinned public backend dependencies
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/baro-runtime-lock"
@@ -25,15 +24,70 @@ jobs:
             "private": true,
             "type": "module",
             "engines": { "node": ">=24 <25" },
-            "dependencies": { "pg": "8.23.1" },
+            "dependencies": {
+              "@simplewebauthn/server": "14.1.0",
+              "argon2": "0.45.2",
+              "google-auth-library": "11.3.4",
+              "pg": "8.23.1"
+            },
             "scripts": { "probe:db": "node run-connection-probe.mjs" }
           }
           JSON
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          assert.equal(lock.lockfileVersion,3);
+          for(const [name,p] of Object.entries(lock.packages)){
+            if(!name)continue;
+            assert.ok(name.startsWith('node_modules/')&&!p.link&&/^https:\/\/registry\.npmjs\.org\/[^?#]+\.tgz$/.test(p.resolved)&&/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(p.integrity),'Unapproved dependency source');
+            if(p.hasInstallScript)console.log('Lifecycle script present but disabled:',name);
+          }
+          JS
           npm ci --ignore-scripts --no-audit --no-fund
           npm audit --omit=dev --audit-level=high
-          node --input-type=module -e "import {Client} from 'pg'; if(typeof Client !== 'function') process.exit(1)"
+      - name: Verify actual cryptographic libraries without credentials
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/baro-runtime-lock"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {randomBytes,generateKeyPairSync,sign} from 'node:crypto';
+          import {Client,Pool} from 'pg';
+          import * as argon2 from 'argon2';
+          import {OAuth2Client} from 'google-auth-library';
+          import {verifyAuthenticationResponse,verifyRegistrationResponse} from '@simplewebauthn/server';
+          assert.equal(typeof Client,'function');
+          assert.equal(typeof Pool,'function');
+          const input=randomBytes(32),wrong=Buffer.from(input);wrong[0]^=1;
+          try{
+            const hash=await argon2.hash(input,{type:argon2.argon2id,memoryCost:32768,timeCost:3,parallelism:1,hashLength:32,version:0x13,salt:randomBytes(16),raw:false});
+            assert.match(hash,/^\$argon2id\$v=19\$m=32768,t=3,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/);
+            assert.equal(await argon2.verify(hash,input),true);
+            assert.equal(await argon2.verify(hash,wrong),false);
+          }finally{input.fill(0);wrong.fill(0);}
+          console.log('ARGON2ID_REAL_HASH_VERIFY_OK');
+          const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+          const pem=publicKey.export({type:'spki',format:'pem'});
+          const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+          const now=Math.floor(Date.now()/1000),aud='offline-fixture.apps.googleusercontent.com';
+          const data=b64({alg:'RS256',kid:'fixture'})+'.'+b64({iss:'https://accounts.google.com',aud,sub:'fixture',iat:now,exp:now+300});
+          const signature=sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');
+          const google=new OAuth2Client(aud);
+          const verify=(jwt,audience)=>google.verifySignedJwtWithCertsAsync(jwt,{fixture:pem},audience,['https://accounts.google.com']);
+          assert.equal((await verify(data+'.'+signature,aud)).getPayload().sub,'fixture');
+          await assert.rejects(verify(data+'.'+signature,'wrong-audience'));
+          const damaged=Buffer.from(signature,'base64url');damaged[0]^=1;
+          await assert.rejects(verify(data+'.'+damaged.toString('base64url'),aud));
+          console.log('GOOGLE_LIBRARY_OFFLINE_SIGNATURE_OK');
+          assert.equal(typeof verifyAuthenticationResponse,'function');
+          assert.equal(typeof verifyRegistrationResponse,'function');
+          await assert.rejects(verifyAuthenticationResponse({response:{},expectedChallenge:'fixture',expectedOrigin:'https://fixture.example',expectedRPID:'fixture.example',credential:{id:'fixture',publicKey:new Uint8Array([1]),counter:0},requireUserVerification:true}));
+          await assert.rejects(verifyRegistrationResponse({response:{},expectedChallenge:'fixture',expectedOrigin:'https://fixture.example',expectedRPID:'fixture.example',requireUserVerification:true}));
+          console.log('WEBAUTHN_IMPORT_AND_MALFORMED_DENIAL_OK');
+          JS
           echo 'PUBLIC_DEPENDENCY_LOCK_BASE64_BEGIN'
-          base64 -w0 package-lock.json
+          base64 -w 120 package-lock.json
           echo
           echo 'PUBLIC_DEPENDENCY_LOCK_BASE64_END'
